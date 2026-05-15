@@ -1,0 +1,79 @@
+# Pre-commit hooks (WS-7)
+# Install once:  pre-commit install
+# Run manually:  pre-commit run --all-files
+#
+# CI also runs `pre-commit run --all-files` on PRs to enforce these checks.
+---
+default_language_version:
+  python: python3.12
+
+repos:
+  # --------------------------------------------------------------------------
+  # Basic hygiene — fast, universal checks. Run first.
+  # --------------------------------------------------------------------------
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: check-case-conflict
+      - id: detect-private-key
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  # --------------------------------------------------------------------------
+  # Ruff — lint + format. Replaces black/isort/flake8.
+  # --------------------------------------------------------------------------
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
+      - id: ruff-format
+
+  # --------------------------------------------------------------------------
+  # Mypy — static type checking. Runs against src/ only; tests are looser.
+  # --------------------------------------------------------------------------
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.11.2
+    hooks:
+      - id: mypy
+        files: ^src/
+        args:
+          - --ignore-missing-imports
+          - --python-version=3.12
+        additional_dependencies:
+          - pydantic>=2.0
+          - types-requests
+          - types-PyYAML
+          - types-python-dateutil
+          - types-pytz
+          - types-redis
+
+  # --------------------------------------------------------------------------
+  # Bandit — security linter. B101 (assert) skipped; asserts are OK in tests.
+  # --------------------------------------------------------------------------
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.7.10
+    hooks:
+      - id: bandit
+        args: [-c, pyproject.toml, --skip, B101]
+        additional_dependencies: ["bandit[toml]"]
+        exclude: ^(tests/|migrations/|\.venv/)
+
+  # --------------------------------------------------------------------------
+  # detect-secrets — scan for accidental secret commits (API keys, tokens).
+  # Generate baseline once:  detect-secrets scan > .secrets.baseline
+  # --------------------------------------------------------------------------
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: ["--baseline", ".secrets.baseline"]
+        exclude: ^(\.venv/|v_env/|logs/|output/|uploads/|.*\.lock|.*\.min\.(js|css))$

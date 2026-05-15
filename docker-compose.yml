@@ -1,0 +1,132 @@
+services:
+
+  # ---------------------------------------------------------------------------
+  # Redis — shared rate-limit store and optional cache
+  # Must be healthy before the API or worker starts
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: redis_cache
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    # Persist at least one snapshot so rate-limit counters survive a restart
+    command: redis-server --save 60 1 --loglevel warning
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # API — Gunicorn + UvicornWorker (production-grade async)
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime          # Use the lean runtime stage, not the builder
+    container_name: fastapi_app
+    # Gunicorn is the process manager; Uvicorn is the async worker class
+    # --timeout 30        → kill hung workers after 30 s
+    # --graceful-timeout  → finish in-flight requests on SIGTERM before killing
+    command: >
+      gunicorn
+      -k uvicorn.workers.UvicornWorker
+      -w 4
+      -b 0.0.0.0:8000
+      --timeout 30
+      --graceful-timeout 30
+      --keep-alive 5
+      --access-logfile -
+      --error-logfile -
+      asgi:app
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env                   # Only non-secret config; secrets via secrets manager
+    environment:
+      - ENVIRONMENT=production
+      - HOST=0.0.0.0
+      - PORT=8000
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # Lightweight built-in check: hits /health and fails fast
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s    # Give gunicorn time to boot before first check
+
+  # ---------------------------------------------------------------------------
+  # Worker — background notification scheduler
+  # Separate container with its own lifecycle and graceful shutdown
+  # ---------------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    container_name: notification_worker
+    command: python -u -m src.infrastructure.background_jobs.worker
+    env_file:
+      - .env
+    environment:
+      - ENVIRONMENT=production
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    # No ports exposed — worker is internal only
+
+  # ---------------------------------------------------------------------------
+  # Alembic migrations — one-shot job. Run explicitly:
+  #   docker compose --profile migrate run --rm migrate
+  # Wire it into `api.depends_on` once you're comfortable with the baseline.
+  # ---------------------------------------------------------------------------
+  migrate:
+    profiles: ["migrate"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    container_name: fastapi_migrate
+    command: alembic upgrade head
+    env_file:
+      - .env
+    environment:
+      - ENVIRONMENT=production
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL — optional: use if you want a local DB for development
+  # In production, point POSTGRE_CONNECTION_STRING at your managed DB
+  # ---------------------------------------------------------------------------
+  # db:
+  #   image: postgres:16-alpine
+  #   container_name: postgres_db
+  #   environment:
+  #     POSTGRES_DB: datapulse
+  #     POSTGRES_USER: appuser
+  #     POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+  #   ports:
+  #     - "5432:5432"
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U appuser -d datapulse"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   restart: unless-stopped
+
+volumes:
+  postgres_data:

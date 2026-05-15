@@ -1,0 +1,65 @@
+# --------------------------------------------------------------------------
+# CD — placeholder deploy workflow (WS-7).
+#
+# STUB: intentionally does not push anywhere or touch real creds yet.
+# Promoting to a real deploy involves wiring in:
+#   - OIDC creds to the target cloud (AWS / GCP / Azure).
+#   - Image signing (cosign) + SBOM (syft).
+#   - Environment-gated approval rules (already scaffolded below).
+#
+# For now this file documents the shape so reviewers know *where* prod
+# deploys will live, and so `environment: production` can be used to require
+# manual approval in GitHub settings.
+# --------------------------------------------------------------------------
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: "Image tag to deploy (e.g. git SHA or semver)"
+        required: true
+        default: "latest"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write   # needed later for cloud OIDC federation
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    # Enforces the environment protection rules configured in the repo settings.
+    # When the chosen environment is `production`, GitHub will require whoever
+    # is listed as a reviewer to approve before the job proceeds.
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log intent
+        run: |
+          echo "::notice::Deploy placeholder — target=${{ inputs.environment }} tag=${{ inputs.image_tag }}"
+          echo "This is a stub. Real deploy wiring (helm/terraform/kubectl) lands"
+          echo "once registry credentials and cluster access are provisioned."
+
+      - name: Dry-run summary
+        run: |
+          {
+            echo "### Deploy plan"
+            echo ""
+            echo "- Environment: \`${{ inputs.environment }}\`"
+            echo "- Image tag:   \`${{ inputs.image_tag }}\`"
+            echo "- Commit:      \`${{ github.sha }}\`"
+            echo "- Triggered by:\`${{ github.actor }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

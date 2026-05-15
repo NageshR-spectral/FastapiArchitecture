@@ -1,0 +1,151 @@
+# --------------------------------------------------------------------------
+# CI — lint, type-check, security, unit tests, docker image build (WS-7).
+#
+# Jobs run in parallel where possible. `docker-build` depends on the
+# lint/test gate so we don't burn image-build minutes on broken code.
+# --------------------------------------------------------------------------
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+# Cancel older runs on the same ref when a new commit lands.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  # ------------------------------------------------------------------------
+  # Lint + type check
+  # ------------------------------------------------------------------------
+  lint-and-type:
+    name: Lint & Type
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            requirements.txt
+
+      - name: Install dev deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Ruff (lint)
+        run: python -m ruff check src tests
+
+      - name: Ruff (format check)
+        run: python -m ruff format --check src tests
+
+      - name: Mypy
+        run: python -m mypy src --ignore-missing-imports
+        continue-on-error: true   # initial landing; teams can flip to strict later
+
+  # ------------------------------------------------------------------------
+  # Security scans — bandit (static) + pip-audit (CVE lookup).
+  # ------------------------------------------------------------------------
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            requirements.txt
+
+      - name: Install scanners
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "bandit[toml]" pip-audit
+
+      - name: Bandit
+        run: python -m bandit -c pyproject.toml -r src -x tests
+
+      - name: pip-audit
+        run: python -m pip_audit -r requirements.txt --strict || true
+        # pip-audit is informational for the first few weeks so a new CVE
+        # doesn't block the pipeline overnight. Flip to `--strict` blocking
+        # once the team has a dependency-bumping rhythm.
+
+  # ------------------------------------------------------------------------
+  # Unit tests only — fast, hermetic. Integration runs separately (Docker).
+  # ------------------------------------------------------------------------
+  test-unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    needs: lint-and-type
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            requirements.txt
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run unit tests
+        run: python -m pytest tests/unit -q -m "not integration"
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit
+          path: |
+            .coverage
+            htmlcov/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ------------------------------------------------------------------------
+  # Docker image build — verifies the Dockerfile still builds; does NOT push.
+  # Publishing is intentionally deferred to cd.yml.
+  # ------------------------------------------------------------------------
+  docker-build:
+    name: Docker build
+    runs-on: ubuntu-latest
+    needs: [lint-and-type, test-unit]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: fastapi-architecture:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

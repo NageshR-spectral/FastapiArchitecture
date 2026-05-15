@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<data-access>
+    <!-- ============================================== -->
+    <!-- NOTIFICATION DOMAIN QUERIES                    -->
+    <!-- ============================================== -->
+
+    <!-- 1. POSTGRES IMPLEMENTATION -->
+    <query name="CreateNotificationTable" provider="postgres" type="write">
+        <![CDATA[ 
+        CREATE TABLE IF NOT EXISTS test_notifications (
+            id UUID PRIMARY KEY,
+            recipient TEXT NOT NULL,
+            message TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT NOW()
+        );
+        ]]>
+    </query>
+
+    <query name="SaveNotification" provider="postgres" type="write">
+        <![CDATA[ 
+        INSERT INTO test_notifications (id, recipient, message, channel, status, created_at) 
+        VALUES (CAST(:id AS UUID), :recipient, :message, :channel, :status, NOW()) 
+        ]]>
+    </query>
+
+    <query name="GetNotificationById" provider="postgres" type="read">
+        <![CDATA[ 
+        SELECT id, recipient, message, channel, status
+        FROM test_notifications 
+        WHERE id = CAST(:id AS UUID) 
+        ]]>
+    </query>
+
+    <query name="GetAllNotifications" provider="postgres" type="read">
+        <![CDATA[
+        SELECT id, recipient, message, channel, status
+        FROM test_notifications
+        ]]>
+    </query>
+
+    <!-- Paginated list — always prefer this over GetAllNotifications -->
+    <query name="GetAllNotificationsPaginated" provider="postgres" type="read">
+        <![CDATA[
+        SELECT id, recipient, message, channel, status
+        FROM test_notifications
+        ORDER BY created_at DESC
+        LIMIT :limit OFFSET :offset
+        ]]>
+    </query>
+
+    <query name="CountNotifications" provider="postgres" type="read">
+        <![CDATA[
+        SELECT COUNT(*) AS total FROM test_notifications
+        ]]>
+    </query>
+
+    <!-- 2. SQL SERVER IMPLEMENTATION -->
+    <query name="SaveNotification" provider="sqlserver" type="write">
+        <![CDATA[ 
+        INSERT INTO test_notifications (id, recipient, message, channel, status, created_at) 
+        VALUES (:id, :recipient, :message, :channel, :status, GETDATE());
+        
+        SELECT id, recipient, message, channel, status 
+        FROM test_notifications 
+        WHERE id = :id;
+        ]]>
+    </query>
+
+    <query name="GetNotificationById" provider="sqlserver" type="read">
+        <![CDATA[ 
+        SELECT id, recipient, message, channel, status 
+        FROM test_notifications 
+        WHERE id = :id 
+        ]]>
+    </query>
+
+    <query name="GetAllNotifications" provider="sqlserver" type="read">
+        <![CDATA[ 
+        SELECT id, recipient, message, channel, status 
+        FROM test_notifications
+        ]]>
+    </query>
+
+    <!-- 3. MONGODB IMPLEMENTATION -->
+    <query name="SaveNotification" provider="mongo" type="write">
+        <![CDATA[ 
+        { 
+            "id": "{{id}}", 
+            "recipient": "{{recipient}}", 
+            "message": "{{message}}", 
+            "channel": "{{channel}}", 
+            "status": "{{status}}",
+            "created_at": "ISODate()" 
+        } 
+        ]]>
+    </query>
+
+    <query name="GetNotificationById" provider="mongo" type="read">
+        <![CDATA[ 
+        { "id": "{{id}}" } 
+        ]]>
+    </query>
+
+    <query name="GetAllNotifications" provider="mongo" type="read">
+        <!-- Empty filter means "find all" in Mongo -->
+        <![CDATA[ 
+        {} 
+        ]]>
+    </query>
+
+</data-access>

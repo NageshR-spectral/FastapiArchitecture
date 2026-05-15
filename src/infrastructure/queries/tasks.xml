@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<data-access>
+    <!-- ============================================== -->
+    <!-- TASK DOMAIN QUERIES                            -->
+    <!-- ============================================== -->
+
+    <!-- ============================================== -->
+    <!-- 1. POSTGRES IMPLEMENTATION                     -->
+    <!-- ============================================== -->
+    
+    <query name="CreateTaskTable" provider="postgres" type="write">
+        <![CDATA[ 
+        CREATE TABLE IF NOT EXISTS to_do_tasks (
+            id UUID PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT,
+            due_date TIMESTAMPTZ,
+            priority INTEGER,
+            is_completed BOOLEAN DEFAULT FALSE,
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+        ]]>
+    </query>
+
+    <query name="SaveTask" provider="postgres" type="write">
+        <![CDATA[ 
+        INSERT INTO to_do_tasks (
+            id, title, description, due_date, priority, is_completed, created_at, updated_at
+        ) 
+        VALUES (
+            CAST(:id AS UUID), 
+            :title, 
+            :description, 
+            :due_date, 
+            :priority, 
+            :is_completed, 
+            :created_at, 
+            :updated_at
+        )
+        ]]>
+    </query>
+
+    <query name="GetTaskById" provider="postgres" type="read">
+        <![CDATA[ 
+        SELECT id, title, description, due_date, priority, is_completed, created_at, updated_at
+        FROM to_do_tasks 
+        WHERE id = CAST(:id AS UUID)
+        ]]>
+    </query>
+
+    <query name="GetAllTasks" provider="postgres" type="read">
+        <![CDATA[ 
+        SELECT id, title, description, due_date, priority, is_completed, created_at, updated_at
+        FROM to_do_tasks
+        ]]>
+    </query>
+
+    <query name="UpdateTask" provider="postgres" type="write">
+        <![CDATA[ 
+        UPDATE to_do_tasks 
+        SET 
+            title = :title,
+            description = :description,
+            due_date = :due_date,
+            priority = :priority,
+            is_completed = :is_completed,
+            updated_at = NOW()
+        WHERE id = CAST(:id AS UUID)
+        ]]>
+    </query>
+
+    <query name="DeleteTask" provider="postgres" type="write">
+        <![CDATA[
+        DELETE FROM to_do_tasks WHERE id = CAST(:id AS UUID)
+        ]]>
+    </query>
+
+    <!-- Paginated list — always prefer this over GetAllTasks to prevent full table scans -->
+    <query name="GetAllTasksPaginated" provider="postgres" type="read">
+        <![CDATA[
+        SELECT id, title, description, due_date, priority, is_completed, created_at, updated_at
+        FROM to_do_tasks
+        ORDER BY created_at DESC
+        LIMIT :limit OFFSET :offset
+        ]]>
+    </query>
+
+    <query name="CountTasks" provider="postgres" type="read">
+        <![CDATA[
+        SELECT COUNT(*) AS total FROM to_do_tasks
+        ]]>
+    </query>
+
+
+    <!-- ============================================== -->
+    <!-- 2. SQL SERVER IMPLEMENTATION                   -->
+    <!-- ============================================== -->
+
+    <query name="SaveTask" provider="sqlserver" type="write">
+        <![CDATA[ 
+        INSERT INTO to_do_tasks (
+            id, title, description, due_date, priority, is_completed, created_at, updated_at
+        ) 
+        VALUES (
+            @id, 
+            @title, 
+            @description, 
+            @due_date, 
+            @priority, 
+            @is_completed, 
+            @created_at, 
+            @updated_at
+        )
+        ]]>
+    </query>
+
+    <query name="GetTaskById" provider="sqlserver" type="read">
+        <![CDATA[ 
+        SELECT id, title, description, due_date, priority, is_completed, created_at, updated_at
+        FROM to_do_tasks 
+        WHERE id = @id
+        ]]>
+    </query>
+
+    <query name="GetAllTasks" provider="sqlserver" type="read">
+        <![CDATA[ 
+        SELECT id, title, description, due_date, priority, is_completed, created_at, updated_at
+        FROM to_do_tasks
+        ]]>
+    </query>
+
+    <!-- ============================================== -->
+    <!-- 3. MONGODB IMPLEMENTATION                      -->
+    <!-- ============================================== -->
+
+    <query name="SaveTask" provider="mongo" type="write">
+        <![CDATA[ 
+        { 
+            "id": "{{id}}", 
+            "title": "{{title}}", 
+            "description": "{{description}}", 
+            "due_date": "{{due_date}}", 
+            "priority": {{priority}}, 
+            "is_completed": {{is_completed}},
+            "created_at": "{{created_at}}",
+            "updated_at": "{{updated_at}}"
+        } 
+        ]]>
+    </query>
+
+    <query name="GetTaskById" provider="mongo" type="read">
+        <![CDATA[ 
+        { "id": "{{id}}" } 
+        ]]>
+    </query>
+
+    <query name="GetAllTasks" provider="mongo" type="read">
+        <![CDATA[ {} ]]>
+    </query>
+
+</data-access>
